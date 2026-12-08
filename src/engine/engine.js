@@ -2,7 +2,7 @@
 // World space: metres, camera at the origin looking down +Y, +X to camera-right.
 // Angles are radians in the XY plane (atan2 convention).
 
-import { TIMES, ENVS, TONES, NEON, sensorFor } from './tables.js';
+import { TIMES, ENVS, TONES, NEON, FORMATS, sensorFor, stockNote } from './tables.js';
 import { solveMove, fixtureName } from './move.js';
 import { solveSound, trackSoundMove } from './sound.js';
 import { renderKelvin, shiftKelvin, nearestGel, mired, describeShift } from './color.js';
@@ -117,7 +117,8 @@ export function compute(inp) {
 
   // Subject distance is solved from shot size (vertical coverage at the subject plane).
   const shotScale = blocking === 'two' ? 1.35 : blocking === 'crowd' ? 1.9 : 1;
-  const shotH = M.shotH * shotScale * (1 + J(0.08));
+  // frameHeight (optional): the frame's height at the subject in metres, overriding the mood's shot size.
+  const shotH = (Number.isFinite(inp.frameHeight) && inp.frameHeight > 0 ? clamp(inp.frameHeight, 0.2, 60) : M.shotH * shotScale) * (1 + J(0.08));
   let D = (shotH * f) / S.h;
   let sep = 0;
   if (blocking === 'two') {
@@ -125,7 +126,10 @@ export function compute(inp) {
     const need = sep * 1.8 + 0.6;
     if ((D * S.w) / f < need) D = (need * f) / S.w;
   }
-  D = clamp(D, 0.6, 45);
+  // Long lenses (400mm+) legitimately sit hundreds of metres back. The original 45 m cap is
+  // kept for the digital formats inside the original 14–135mm range so existing plans don't move.
+  const maxD = FORMATS[inp.format]?.film || f > 135 || Number.isFinite(inp.frameHeight) ? 600 : 45;
+  D = clamp(D, 0.6, maxD);
   const frameW = (D * S.w) / f;
 
   // --- Blocking --------------------------------------------------------------
@@ -134,6 +138,9 @@ export function compute(inp) {
   let P, ls, lam = 0;
   if (blocking === 'two') {
     lam = (M.stagger + J(6)) * DEG * (rng() < 0.5 ? 1 : -1);
+    // A staggered pair must stay in front of the lens: on very wide lenses over big gates the
+    // distance can clamp below half the pair's depth along the axis.
+    D = Math.max(D, 0.3 + (Math.abs(Math.sin(lam)) * sep) / 2);
     const C = V(J(0.05) * frameW, D);
     const u = dir(lam);
     const A = sub(C, mul(u, sep / 2));
@@ -472,7 +479,8 @@ export function compute(inp) {
   }
 
   // --- Camera & optics -------------------------------------------------------
-  const camH = M.camH + J(0.06);
+  const camJ = J(0.06); // always drawn so the seed sequence is unchanged by the override
+  const camH = Number.isFinite(inp.lensHeight) ? clamp(inp.lensHeight, 0.03, 12) : M.camH + camJ;
   const eyeH = 1.6;
   const vTarget = (M.eyeFrac + J(0.02)) * S.h;
   const pitch = Math.atan2(eyeH - camH, P.y) - Math.atan(vTarget / f);
@@ -602,6 +610,7 @@ export function compute(inp) {
     fovH: fovH / DEG, fovV: fovV / DEG, ffEq, D: P.y, dof, bgBlurPct, fgBlurPct, bgScale, noseMag,
     negSpace, headroom, pCenterX, pHeight, tiltDeg, camH, dutch,
     keyLux, fillLux: keyLux / ratio, iso, shutter, fps, tExp, distortion: lensDistortion(S, f), rimLux: rim && rim.stops != null ? keyLux * Math.pow(2, rim.stops) : null,
+    stock: stockNote(iso, inp.format), coc: S.coc,
     ndText, unitText, sep, proxemics: blocking === 'two' ? proxemic(sep) : null,
     shadow: shadows.find((x) => x.light === 'key') ?? shadows[0], sensor: S,
   };

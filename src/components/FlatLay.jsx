@@ -347,6 +347,24 @@ function MovePath({ move, T, k, tanH, farY, labels }) {
       const head = type === 'arc' ? `ARC · ${fmt(move.arc.sweep * 180 / Math.PI, 0)}° · r ${fmt(move.arc.radius, 2)} m` : type === 'zoom' ? `DOLLY ZOOM · ${fmt(move.zoom.fStart, 0)}→${fmt(move.zoom.fEnd, 0)}mm` : `${move.label.toUpperCase()} · ${fmt(move.travel, 2)} m`;
       labels.push({ ax: m.x, ay: m.y, x: m.x + 16, y: m.y - 10, lines: [{ t: `${head} · ${fmt(move.duration, 0)} s`, cls: 'lbl', fill: '#f5b041' }, { t: `${fmt(move.travel, 2)} m track · peak ${fmt(move.speedPeak, 2)} m/s`, cls: 'lbl lbl-dim' }] });
     }
+  } else if (type === 'crane') {
+    // Plan view: the lens path on the floor (dashed), the crane base behind the high end,
+    // and ghost frustums at both marks labelled with lens height.
+    const pts = move.path.map(T);
+    const hiEnd = A.h > B.h ? A : B;
+    const base = T({ x: hiEnd.x, y: hiEnd.y - 1.2 });
+    const hi = T(hiEnd);
+    els.push(
+      <polyline key="cpath" points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#f5b041" strokeWidth="2" strokeDasharray="6 4" />,
+      <line key="carm" x1={base.x} y1={base.y} x2={hi.x} y2={hi.y} stroke="#b9a27a" strokeWidth="3" strokeLinecap="round" />,
+      <circle key="cbase" cx={base.x} cy={base.y} r={7} fill="#2a2214" stroke="#b9a27a" strokeWidth="1.5" />,
+    );
+    ghost(p0, 'gA', `START · ${fmt(p0.height, 1)} m${move.crane.dir === 'up' ? ' · hero frame' : ''}`);
+    ghost(p1, 'gB', `END · ${fmt(p1.height, 1)} m${move.crane.dir === 'down' ? ' · hero frame' : ''}`);
+    if (labels) {
+      const m = pts[Math.floor(pts.length / 2)];
+      labels.push({ ax: m.x, ay: m.y, x: m.x + 16, y: m.y - 10, lines: [{ t: `CRANE ${move.crane.dir === 'down' ? 'DOWN & IN' : 'UP & OUT'} · ${fmt(A.h, 1)} → ${fmt(B.h, 1)} m · ${fmt(move.duration, 0)} s`, cls: 'lbl', fill: '#f5b041' }, { t: `${fmt(move.lift, 2)} m vertical · ${fmt(move.travel, 2)} m travel · peak ${fmt(move.speedPeak, 2)} m/s`, cls: 'lbl lbl-dim' }] });
+    }
   } else if (type === 'pedestal') {
     const up = B.h > A.h;
     els.push(

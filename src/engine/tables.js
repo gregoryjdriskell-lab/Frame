@@ -83,12 +83,51 @@ export const TONES = {
 // Capture formats (what the camera records) are separate from the aspect ratio (what is
 // extracted from it). Anamorphic gate width is de-squeezed, so the monitor view and all
 // framing maths match what the audience sees.
+// Gate sizes are camera apertures in mm (width × height, before de-squeeze). CoC scales
+// roughly with frame width (0.025 mm on a 25 mm-wide 35mm frame). minFocus is a typical
+// close-focus distance for lenses used on that format, not a specific lens.
+// film: true marks photochemical formats (the ISO control then reads as an exposure index).
 export const FORMATS = {
   s35: { label: 'Super 35', long: 'Super 35 · spherical', gate: [24.89, 18.66], squeeze: 1, coc: 0.025, minFocus: 0.45 },
   ff: { label: 'Full Frame', long: 'Full Frame · spherical', gate: [36, 24], squeeze: 1, coc: 0.03, minFocus: 0.45 },
   ana2: { label: 'Anamorphic 2×', long: 'Anamorphic 2× · S35 4-perf', gate: [21.95, 18.6], squeeze: 2, coc: 0.025, minFocus: 0.9 },
+  // 35mm silent full aperture: 0.980″ × 0.735″, 4-perf, no soundtrack area (1.33).
+  silent: { label: '35 Silent', long: '35mm silent · full aperture', gate: [24.89, 18.67], squeeze: 1, coc: 0.025, minFocus: 0.9, film: true },
+  // Academy camera aperture: 0.864″ × 0.630″ (1.37), standardised 1932 to leave room for the optical track.
+  academy: { label: 'Academy 35', long: '35mm Academy · spherical', gate: [21.95, 16.0], squeeze: 1, coc: 0.025, minFocus: 0.9, film: true },
+  // VistaVision: 8-perf horizontal 35mm, 1.485″ × 0.991″ (per American Cinematographer).
+  vista: { label: 'VistaVision', long: 'VistaVision · 8-perf horizontal', gate: [37.72, 25.17], squeeze: 1, coc: 0.035, minFocus: 0.9, film: true },
+  // 65mm 5-perf spherical camera aperture 2.072″ × 0.906″ (Todd-AO, Super Panavision 70); 2.20 in 70mm prints.
+  p65: { label: '65mm 5-perf', long: '65mm 5-perf · spherical (Super Panavision 70 / Todd-AO)', gate: [52.63, 23.01], squeeze: 1, coc: 0.05, minFocus: 1.0, film: true },
+  // Ultra Panavision 70: the same 65mm 5-perf gate with a 1.25× anamorphic squeeze → 2.76.
+  up70: { label: 'Ultra Panavision 70', long: 'Ultra Panavision 70 · 65mm 1.25× anamorphic', gate: [52.63, 23.01], squeeze: 1.25, coc: 0.05, minFocus: 1.2, film: true },
+  // IMAX 15/70: 15-perf horizontal 65mm, camera aperture 2.772″ × 2.072″ (1.34); 1.43 projected.
+  imax: { label: 'IMAX 15/70', long: 'IMAX 15/70 · 65mm 15-perf horizontal', gate: [70.41, 52.63], squeeze: 1, coc: 0.06, minFocus: 1.2, film: true },
 };
-export const ASPECTS = { '1.33:1': 4 / 3, '1.78:1': 16 / 9, '1.85:1': 1.85, '2.39:1': 2.39, '1:1': 1 };
+export const ASPECTS = {
+  '1.33:1': 4 / 3, '1.37:1': 1.375, '1.43:1': 1.43, '1.66:1': 1.66, '1.78:1': 16 / 9, '1.85:1': 1.85,
+  '2.20:1': 2.2, '2.39:1': 2.39, '2.76:1': 2.76, '1:1': 1,
+};
+// Natural pairing: what each format is normally framed for.
+export const NATIVE_ASPECT = { s35: '2.39:1', ff: '1.78:1', ana2: '2.39:1', silent: '1.33:1', academy: '1.37:1', vista: '1.85:1', p65: '2.20:1', up70: '2.76:1', imax: '1.43:1' };
+
+// Exposure indexes. Film-era speeds sit alongside the digital base ISOs.
+export const ISOS = [25, 50, 64, 100, 200, 400, 500, 800, 1600, 3200];
+/**
+ * A short film-stock note for an exposure index, or null when the speed reads as a digital ISO.
+ * Generic classes only (no specific stock is implied) — catalog entries name documented stocks.
+ */
+export function stockNote(iso, format) {
+  const film = FORMATS[format]?.film;
+  if (!film && iso >= 800) return null;
+  const cls = iso <= 32 ? 'very slow — the speed range of early panchromatic and three-strip colour work'
+    : iso <= 64 ? 'slow — the range of 1930s–40s fast black-and-white negatives and slow colour stocks'
+      : iso <= 125 ? 'medium — the range of 1970s colour negatives as rated'
+        : iso <= 250 ? 'often a 100-speed negative pushed one stop, or a 1980s 200-speed stock'
+          : iso <= 500 ? 'fast — the range of modern 400–500-speed tungsten negatives'
+            : 'very fast for film — a pushed negative';
+  return `EI ${iso}: ${cls}. Meter at the rated EI; a push trades grain and contrast for the extra stop.`;
+}
 
 /** The extracted frame (mm, de-squeezed) for a capture format and aspect ratio. */
 export function sensorFor(format = 's35', aspect = '2.39:1') {
@@ -103,6 +142,6 @@ export function sensorFor(format = 's35', aspect = '2.39:1') {
   };
 }
 
-export const APERTURES = [1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 9, 10, 11, 13, 14, 16];
+export const APERTURES = [0.7, 0.95, 1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 9, 10, 11, 13, 14, 16, 22];
 
 export const NEON = { a: '#ff2fa8', b: '#22e4ff' };

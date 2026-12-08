@@ -138,7 +138,8 @@ export default function Readout({ scene, move, metrics, soundLayer, onSoundLayer
             <tr><th><Tip term="camera">Camera</Tip></th><td colSpan={3}>{fmt(r.camH, 2)} m high · {r.tiltDeg >= 0 ? 'up' : 'down'} {fmt(Math.abs(r.tiltDeg))}°{r.dutch ? ` · dutch ${fmt(Math.abs(r.dutch))}°` : ''}</td></tr>
             <tr><th><Tip term="lensDist">Lens distortion</Tip></th><td colSpan={3}>{Math.abs(r.distortion.edgePct) < 0.3 ? 'negligible' : `${r.distortion.edgePct < 0 ? 'barrel' : 'pincushion'} ~${fmt(Math.abs(r.distortion.edgePct), 1)}% at frame edge`}{r.sensor.squeeze > 1 ? ' · anamorphic' : ''}</td></tr>
             {r.noseMag > 4 && <tr><th><Tip term="distortion">Close-lens perspective</Tip></th><td colSpan={3}>nose +{fmt(r.noseMag, 0)}% vs ears</td></tr>}
-            <tr><th><Tip term="iso">Exposure</Tip></th><td colSpan={3}>ISO {r.iso} · {r.shutter}° @ 24 fps (1/{fmt(1 / r.tExp, 0)} s) · f/{scene.inp.aperture}</td></tr>
+            <tr><th><Tip term="iso">Exposure</Tip></th><td colSpan={3}>{r.stock ? 'EI' : 'ISO'} {r.iso} · {r.shutter}° @ 24 fps (1/{fmt(1 / r.tExp, 0)} s) · f/{scene.inp.aperture}</td></tr>
+            {r.stock && <tr><th><Tip term="stock">Film stock</Tip></th><td colSpan={3}>{r.stock}</td></tr>}
             <tr><th><Tip term="keyLevel">Key level</Tip></th><td>{fmt(r.keyLux, 0)} lx</td><th><Tip term="fillLevel">Fill</Tip></th><td>{fmt(r.fillLux, 0)} lx</td></tr>
             {r.rimLux != null && <tr><th><Tip term="rimLevel">Rim level</Tip></th><td colSpan={3}>{fmt(r.rimLux, 0)} lx</td></tr>}
             {r.ndText && <tr><th><Tip term="nd">Filtration</Tip></th><td colSpan={3}>{r.ndText}</td></tr>}

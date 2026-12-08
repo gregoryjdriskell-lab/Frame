@@ -18,27 +18,31 @@ export const MOVES = {
   arc: 'Arc / Orbit',
   zoom: 'Dolly Zoom',
   follow: 'Follow',
+  crane: 'Crane',
 };
 
 export const SUPPORTS = {
   auto: 'Auto', tripod: 'Sticks', dolly: 'Dolly', slider: 'Slider', jib: 'Jib / Crane', steadicam: 'Steadicam / Gimbal', handheld: 'Handheld',
 };
-const TRAVEL_MOVES = ['push', 'pull', 'truck', 'arc', 'zoom', 'follow'];
+const TRAVEL_MOVES = ['push', 'pull', 'truck', 'arc', 'zoom', 'follow', 'crane'];
 const SLIDER_MAX = 1.5; // m of usable slider travel
 
 // Tone-driven defaults: shot length (s), pedestal direction (+1 = rises into the hero frame),
 // arc direction (toward or away from the key) and dolly-zoom direction.
 const TONE_MOVE = {
   // pace: walking speed (m/s) for follow shots
-  melancholy: { dur: 10, ped: 1, arc: 'away', zoom: 'in', pace: 0.8 },
-  tense: { dur: 8, ped: -1, arc: 'away', zoom: 'in', pace: 1.4 },
-  romantic: { dur: 7, ped: -1, arc: 'toward', zoom: 'out', pace: 1.0 },
-  heroic: { dur: 5, ped: -1, arc: 'toward', zoom: 'out', pace: 1.25 },
-  lonely: { dur: 12, ped: 1, arc: 'toward', zoom: 'in', pace: 0.9 },
+  // crane: 'down' starts high and wide and lands on the hero frame; 'up' starts on it and rises away
+  melancholy: { dur: 10, ped: 1, arc: 'away', zoom: 'in', pace: 0.8, crane: 'up' },
+  tense: { dur: 8, ped: -1, arc: 'away', zoom: 'in', pace: 1.4, crane: 'down' },
+  romantic: { dur: 7, ped: -1, arc: 'toward', zoom: 'out', pace: 1.0, crane: 'down' },
+  heroic: { dur: 5, ped: -1, arc: 'toward', zoom: 'out', pace: 1.25, crane: 'down' },
+  lonely: { dur: 12, ped: 1, arc: 'toward', zoom: 'in', pace: 0.9, crane: 'up' },
 };
 
 const DEG = Math.PI / 180;
 const LENS_MIN = 14, LENS_MAX = 135;
+// Highest practical lens height by set: interiors stop under a 2.8 m ceiling.
+const CRANE_CEIL = { interior: 2.45, studio: 7, alley: 7, neon: 9, field: 9 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -140,7 +144,7 @@ export function solveMove(scene, inp) {
   // rotated from +Y toward +X) and focal length. Default = the hero frame, static.
   const heroRig = { x: 0, y: 0, h: hero.height, yaw: 0, f };
   let rig = () => heroRig;
-  let rack = null, arc = null, zoom = null, follow = null;
+  let rack = null, arc = null, zoom = null, follow = null, crane = null;
   let subjAt = null; // primary subject position over eased time (follow shots)
 
   if (type === 'push' || type === 'pull' || type === 'truck' || type === 'pedestal') {
@@ -192,7 +196,7 @@ export function solveMove(scene, inp) {
     // Dolly zoom: magnification f/D is held constant, so the subject stays the same size
     // while the field of view — and the background's apparent scale — changes.
     const D = P.y;
-    let dir = tm.zoom;
+    let dir = inp.zoomDir === 'in' || inp.zoomDir === 'out' ? inp.zoomDir : tm.zoom;
     const solveR = (d) => {
       let r = 1 + 1.5 * amt;
       if (d === 'in') { r = Math.min(r, LENS_MAX / f); if (Number.isFinite(minY)) r = Math.min(r, (D - minY) / D); }
@@ -238,6 +242,22 @@ export function solveMove(scene, inp) {
     const towardLens = hd.x * -P.x + hd.y * -P.y > 0; // heading has a component toward the lens
     follow = { walk, pace: walk / duration, leading: towardLens, heading: s0.facing };
     rig = (e) => { const sp = subjAt(e); return { x: sp.x + off.x, y: sp.y + off.y, h: hero.height, yaw: 0, f }; };
+  } else if (type === 'crane') {
+    // Combined boom (vertical) and travel (along the lens axis). 'down' starts high and back
+    // and lands on the hero frame; 'up' starts on the hero frame and rises away from it.
+    // Tilt is re-solved in poseAt for every pose, so the eyes stay on the mood's line.
+    const dir = inp.craneDir === 'up' || inp.craneDir === 'down' ? inp.craneDir : tm.crane;
+    const ceil = CRANE_CEIL[scene.set.kind] ?? 7;
+    const wantH = hero.height + 1 + 5 * amt;
+    const high = clamp(wantH, hero.height, ceil);
+    if (high < wantH - 0.05) notes.push(`${scene.set.kind === 'interior' ? 'The ceiling' : 'Practical crane height'} limits the rise — lens tops out at ${fmt(high, 1)} m instead of ${fmt(wantH, 1)} m`);
+    const wantBack = P.y * (0.3 + 0.9 * amt);
+    const back = Math.max(-wantBack, minY);
+    if (-back < wantBack - 0.01) notes.push(`Room wall limits the crane's travel — ${fmt(-back)} m instead of ${fmt(wantBack)} m`);
+    const far = { x: 0, y: back, h: high, yaw: 0, f };
+    const [A, B] = dir === 'down' ? [far, heroRig] : [heroRig, far];
+    crane = { dir, high, low: hero.height, back: -back };
+    rig = (e) => ({ x: lerp(A.x, B.x, e), y: lerp(A.y, B.y, e), h: lerp(A.h, B.h, e), yaw: 0, f });
   }
 
   // Camera support is resolved once the path is known (below); wobble is applied lazily.
@@ -307,6 +327,7 @@ export function solveMove(scene, inp) {
   const autoSupport = () => {
     if (type === 'follow') return 'steadicam';
     if (type === 'pedestal') return lift > 0.9 ? 'jib' : 'dolly';
+    if (type === 'crane') return 'jib';
     if (inp.tone === 'tense' && ['static', 'push', 'truck'].includes(type)) return 'handheld';
     if (['push', 'pull', 'truck'].includes(type) && travel <= SLIDER_MAX) return 'slider';
     if (TRAVEL_MOVES.includes(type)) return 'dolly';
@@ -317,6 +338,7 @@ export function solveMove(scene, inp) {
   if (support === 'tripod' && (TRAVEL_MOVES.includes(type) || type === 'pedestal')) fallback("can't travel");
   else if (support === 'slider' && (!['push', 'pull', 'truck'].includes(type) || travel > SLIDER_MAX)) fallback(type === 'pedestal' || type === 'arc' || type === 'follow' ? `can't do ${/^[aeiou]/i.test(MOVES[type]) ? 'an' : 'a'} ${MOVES[type].toLowerCase()}` : `only covers ~${SLIDER_MAX} m (this move travels ${fmt(travel, 1)} m)`);
   else if (support === 'jib' && ['follow', 'arc', 'zoom'].includes(type)) fallback(`isn't practical for ${/^[aeiou]/i.test(MOVES[type]) ? 'an' : 'a'} ${MOVES[type].toLowerCase()}`);
+  else if (type === 'crane' && ['dolly', 'steadicam', 'handheld'].includes(support) && lift > 0.9) fallback(`can't lift the lens ${fmt(lift, 1)} m`);
   wob = makeWobble(support, inp.seed);
   const pathLen = Math.hypot(travel, lift);
   const speedAvg = pathLen / duration;
@@ -344,7 +366,8 @@ export function solveMove(scene, inp) {
   const tracked = support === 'dolly';
   if (support === 'tripod') gear.push('Sticks (tripod) with a fluid head — locked off');
   if (support === 'slider') gear.push(`Slider, ${fmt(travel, 2)} m of ${fmt(SLIDER_MAX, 1)} m usable travel${travel > 0.05 ? `, ${fmt(speedPeak, 2)} m/s peak` : ''}`);
-  if (support === 'jib') gear.push(type === 'pedestal' ? (lift <= 2.5 ? `Jib arm, ${fmt(lift, 2)} m of vertical travel` : `Crane / Technocrane, ${fmt(lift, 2)} m of vertical travel`) : 'Jib arm holding the position (remote or riding head)');
+  if (support === 'jib' && type === 'crane') gear.push(...craneGear(lift, travel, Math.max(A.h, B.h)));
+  else if (support === 'jib') gear.push(type === 'pedestal' ? (lift <= 2.5 ? `Jib arm, ${fmt(lift, 2)} m of vertical travel` : `Crane / Technocrane, ${fmt(lift, 2)} m of vertical travel`) : 'Jib arm holding the position (remote or riding head)');
   if (support === 'dolly' && type === 'static') gear.push('Dolly parked as a stable platform (no track)');
   if (['push', 'pull', 'truck', 'zoom'].includes(type) && tracked) {
     const track = travel + 1.2;
@@ -364,6 +387,7 @@ export function solveMove(scene, inp) {
     if (speedPeak > 1.2) notes.push(`Peak ${fmt(speedPeak, 2)} m/s is fast for a dolly — lengthen the shot or use a vehicle/remote head`);
     else if (speedPeak < 0.06 && travel > 0.05) notes.push(`Peak ${fmt(speedPeak * 100, 0)} cm/s is a crawl — a motorised slider holds this steadier than a grip`);
   }
+  if (type === 'crane' && speedPeak > 1.5) notes.push(`Crane peaks at ${fmt(speedPeak, 2)} m/s — a swoop; rehearse the arm with the grips and keep the remote head ahead of it`);
   if (type === 'pedestal' && support !== 'jib') {
     gear.push(lift <= 0.9 ? `Dolly column / pedestal (${fmt(lift, 2)} m stroke ≤ 0.9 m)` : lift <= 2.5 ? `Jib arm (${fmt(lift, 2)} m vertical exceeds a dolly column)` : `Crane / Technocrane (${fmt(lift, 2)} m vertical)`);
     if (speedPeak > 0.6) notes.push(`Boom peaks at ${fmt(speedPeak, 2)} m/s — fast enough to read as a swoop, not a drift`);
@@ -381,9 +405,9 @@ export function solveMove(scene, inp) {
   return {
     type, label: MOVES[type], auto, support, A, B, path, duration, travel, lift, speedAvg, speedPeak, poseAt, metricsAt, subjectsAt,
     subjPath: subjAt ? [...Array(25)].map((_, i) => subjAt(i / 24)) : null,
-    start, end, rack, arc, zoom, follow, lineCross, conflicts, notes, gear,
+    start, end, rack, arc, zoom, follow, crane, lineCross, conflicts, notes, gear,
     conflictsAt: (t) => checkLights(scene, poseAt, [t], duration),
-    theory: type === 'static' && !['steadicam', 'handheld'].includes(support) && !auto ? null : synthesizeMove({ type, A, B, start, end, duration, travel, lift, speedPeak, rack, arc, zoom, follow, auto, support, lineCross, conflicts, scene, inp }),
+    theory: type === 'static' && !['steadicam', 'handheld'].includes(support) && !auto ? null : synthesizeMove({ type, A, B, start, end, duration, travel, lift, speedPeak, rack, arc, zoom, follow, crane, auto, support, lineCross, conflicts, scene, inp }),
   };
 }
 
@@ -490,7 +514,7 @@ function rackTargets(scene, inp) {
   return away ? { a: hero, b: other } : { a: other, b: hero };
 }
 
-function synthesizeMove({ type, A, B, start: s, end: e, duration, travel, lift, speedPeak, rack, arc, zoom, follow, auto, support, lineCross, conflicts, scene, inp }) {
+function synthesizeMove({ type, A, B, start: s, end: e, duration, travel, lift, speedPeak, rack, arc, zoom, follow, crane, auto, support, lineCross, conflicts, scene, inp }) {
   const f = scene.camera.f;
   const pct = (v) => `${fmt(v, 0)}%`;
   let t = '';
@@ -549,6 +573,12 @@ function synthesizeMove({ type, A, B, start: s, end: e, duration, travel, lift, 
         : `The key is a fixed fixture, so the face starts ${fmt(s.keyStops, 1)} stops hot and settles as they reach the mark — they walk out of the glare into the moment.`;
     } else t += 'Light level on the face barely changes along the walk, so the move reads purely as motion, not revelation.';
     t += ` The key's angle to the lens goes ${fmt(s.keyOff, 0)}° → ${fmt(e.keyOff, 0)}° as they move through the set.`;
+  } else if (type === 'crane') {
+    const down = crane.dir === 'down';
+    t = `The crane ${down ? 'descends' : 'rises'} ${fmt(lift, 2)} m (${fmt(A.h, 2)} → ${fmt(B.h, 2)} m) while ${down ? 'travelling in' : 'pulling back'} ${fmt(travel, 2)} m over ${fmt(duration, 0)} s (peak ${fmt(speedPeak, 2)} m/s along the arc of the lens). Tilt is re-solved each frame, ${fmt(s.tiltDeg)}° → ${fmt(e.tiltDeg)}°, so the eyes stay on their line, and the face goes ${pct(s.faceSize)} → ${pct(e.faceSize)} of frame height. `;
+    t += down
+      ? 'Starting above the room and landing at eye level turns a survey of the space into a single detail: the audience is told where to look without a cut.'
+      : 'Lifting away from eye level leaves the subject small inside a growing space — the world takes over the frame and the person is left in it.';
   } else if (type === 'static') {
     t = 'The frame is locked to the hero composition; only the operator moves it.';
   }
@@ -567,3 +597,22 @@ function synthesizeMove({ type, A, B, start: s, end: e, duration, travel, lift, 
 }
 
 const dofText = (d) => (d.total < 1 ? `${fmt(d.total * 100, 0)} cm` : Number.isFinite(d.total) ? `${fmt(d.total, 2)} m` : 'to infinity');
+
+// Crane / jib sizing. A fixed arm swinging ±40° of boom angle moves the lens about 1.29 × its
+// length vertically but only ~0.23 × its length horizontally, so longer travel needs the base
+// on track or a telescoping arm. Sizes are planning classes, not a specific crane.
+function craneGear(lift, travel, topH) {
+  const arm = Math.max(lift / 1.29, 1.2);
+  const ft = Math.round(arm * 3.28);
+  const out = [];
+  if (arm <= 3) out.push(`Jib arm, ≥ ${fmt(arm, 1)} m (~${ft} ft) of reach for ${fmt(lift, 2)} m of vertical travel`);
+  else if (arm <= 9) out.push(`Crane arm ≈ ${fmt(arm, 1)} m (~${ft} ft) for ${fmt(lift, 2)} m of vertical travel — remote head, or a riding seat with operator and focus puller`);
+  else out.push(`Large crane or telescoping crane, ≈ ${fmt(arm, 0)} m (~${ft} ft) arm for ${fmt(lift, 1)} m of vertical travel`);
+  const swingReach = 0.23 * arm;
+  if (travel > swingReach + 0.1) {
+    const track = travel - swingReach + 1.2;
+    out.push(`Arm swing covers only ~${fmt(swingReach, 1)} m of the ${fmt(travel, 2)} m horizontal travel: put the crane base on ≈ ${fmt(track, 1)} m of track (${Math.ceil(track / 2.44)} × 8 ft sections), or use a telescoping arm`);
+  }
+  if (topH > 2.6) out.push(`Lens peaks at ${fmt(topH, 1)} m — counterweight and a safety line for the arm, and clear overhead cable and rigging`);
+  return out;
+}

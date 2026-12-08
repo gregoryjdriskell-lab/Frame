@@ -28,17 +28,17 @@ npm run dev
 
 | Output | Model |
 |---|---|
-| Format & aspect | Capture format (Super 35, Full Frame, Anamorphic 2×) is chosen separately from the aspect ratio. The ratio is extracted from the gate (top/bottom or side crop). Anamorphic width is de-squeezed, so the monitor view and framing maths match what the audience sees |
+| Format & aspect | Capture format is chosen separately from the aspect ratio: digital (Super 35, Full Frame, Anamorphic 2×) and film (35mm silent full aperture, Academy 35, VistaVision, 65mm 5-perf spherical / Super Panavision 70 at 2.20:1, Ultra Panavision 70 at 2.76:1 with a 1.25× squeeze, IMAX 15/70 at 1.43:1). Each film format carries its real camera gate, squeeze, circle of confusion and a typical close-focus distance, and picking one switches to its native aspect. The ratio is extracted from the gate (top/bottom or side crop). Anamorphic width is de-squeezed, so the monitor view and framing maths match what the audience sees |
 | Field of view | `FOV = 2·atan(w / 2f)` on the extracted frame width |
 | Lens distortion | Representative radial distortion `r' = r(1 + k₁r²)` by field of view and format: wide primes barrel, long lenses pincushion slightly, anamorphics add barrel. Shown in the viewfinder (toggle the *distortion* layer) and in the readout |
 | Subject distance | Solved from the tone's shot size: `D = frameHeight · f / sensorHeight`, then widened if a dialogue pair won't fit |
-| Depth of field | Hyperfocal `H = f²/(N·c) + f`, c = 0.025 mm; near/far limits; blur-disc size at the background |
+| Depth of field | Hyperfocal `H = f²/(N·c) + f`, with the format's c (0.025 mm for 35mm-class gates, up to 0.06 mm for IMAX); near/far limits; blur-disc size at the background |
 | Subject placement | Rule-of-thirds offset `x = D·(w/6)/f`, nose turned toward lead room, 180° line for dialogue, crowd eyelines driven by the tone |
 | Key light | Azimuth off the lens axis (short or broad side), elevation, and a modifier chosen from time × environment × softness (window ray-cast to the wall, sun, silk, book light, softbox, Fresnel); pushed out of the frustum when it would be in shot |
 | Contrast | The environment's *natural* ratio (bounce × source size + ambient) is compared with the tone's *target* ratio. The gap decides between negative fill, passive bounce and active fill |
 | Colour | Black-body Kelvin → RGB rendered relative to the camera's white balance; mired differences between sources and the nearest CTO/CTB gel |
 | Shadows | Length `1.7 m / tan(elevation)`; penumbra = length × the source's angular size |
-| Exposure | `E = 250·N²/(t·ISO)` with ISO and shutter angle as controls (t = angle / 360 / 24 fps). Gives key and fill meter readings, ND against sun or sky, and the key fixture's output class. Flags mains-practical flicker at 180° (use 172.8° at 50 Hz) and subjects inside the lens's close-focus distance |
+| Exposure | `E = 250·N²/(t·ISO)` with ISO/EI (25–3200) and shutter angle as controls. On film formats, or below ISO 800, the readout adds a **Film stock** line naming the EI class (a generic class, not a product claim) (t = angle / 360 / 24 fps). Gives key and fill meter readings, ND against sun or sky, and the key fixture's output class. Flags mains-practical flicker at 180° (use 172.8° at 50 Hz) and subjects inside the lens's close-focus distance |
 | Viewfinder | Pinhole projection with camera height, pitch solved to put the eyes on the tone's target line, Dutch angle, and DoF blur on each figure |
 | Composition | Negative space and headroom measured by rasterising the projected subject bounds |
 
@@ -58,6 +58,7 @@ npm run dev
 | Rack Focus | Focus distance between two computed targets (subject ↔ second actor, watching extra, practical or background) |
 | Arc / Orbit | Camera circles the subject at the hero radius and pans with the orbit, so the subject keeps their screen position while the key's angle to the lens changes. The mood decides whether it moves toward the light (opening the face) or away from it (into shadow). Sweep is trimmed to fit the walls |
 | Dolly Zoom | `f(t) = f₀ · D(t)/D₀` keeps the subject the same size while the FOV and background scale change. Dolly-in/zoom-out or the reverse depending on mood, limited to a 14–135 mm lens range and to the set |
+| Crane | Lens height **and** horizontal distance change together; tilt is re-solved every pose. *Down* starts high and wide and lands on the hero frame; *up* starts on the hero frame and rises away. Height is capped per location (2.45 m in a room, up to 9 m outdoors) and travel by the walls. Gear notes size the arm from the lift (jib ≤ 3 m arm, crane arm ≤ 9 m, larger = telescoping crane), add track when the base must travel, and add counterweight/safety notes above 2.6 m. Light-in-shot and boom checks run over the whole move |
 | Follow | The subject walks along their facing into the hero mark at a pace set by the mood; the camera keeps its hero offset (leading if they walk toward the lens, trailing otherwise). Lights stay fixed, so the key level on the face changes by inverse-square along the walk |
 | Auto (mood) | The mood weights the moves, adjusted by blocking, location and focal length; the variation seed picks one, and the odds are shown |
 
@@ -66,6 +67,17 @@ npm run dev
 **Storyboard:** five panels rendered through the lens at 0, 25, 50, 75 and 100% of the move, each captioned with time, focal length, distance, lens height, face size, key level and any light conflicts. Click a panel to jump to it. Export as a standalone SVG or a 2× PNG.
 
 The plot draws the dolly track, ghost frustums at both marks, pedestal travel and focus marks. A transport under the viewfinder plays or scrubs the move in real time. The readout compares start, now and end values (distance, height, tilt, focus, DoF, face size, negative space, background scale) and lists the gear needed. Room and alley walls limit travel, and moves that are too fast or too slow are flagged.
+
+### Optional inputs
+
+Beyond the controls, `compute()` accepts a few optional inputs, used by catalog entries and listed as **overrides** in the UI when active (one click clears them):
+
+| Input | Effect |
+|---|---|
+| `lensHeight` | Fixes the lens height in metres (0.03–12) instead of the tone's eye-line height |
+| `frameHeight` | Fixes the frame height at the subject in metres (0.2–60) instead of the tone's shot size; used for very wide shots on long lenses |
+| `craneDir` | `'up'` or `'down'` for the crane move (default: from the mood) |
+| `zoomDir` | `'in'` or `'out'` for the dolly zoom (default: from the mood) |
 
 ### Lights checked against the whole move
 
@@ -94,3 +106,43 @@ Turn on the **sound** layer (or "plot" in the Sound section) to draw the boom op
 - **Dialogue.** One boom swings between speakers if the mic only travels ≤ 1.6 m between lines. Otherwise the planner looks for a clean second boom position on the other side, or falls back to a lav on the second speaker.
 - **UI.** A clean-margin timeline (boom vs lav, with out-of-reach, handoff and shadow bands and the playhead) in the Sound section. The live boom, operator path and mic path on the plot. Swing or second boom for dialogue. A live boom marker in the viewfinder, and 🎙 margins on storyboard frames.
 
+
+## Iconic Shots Catalog
+
+A collapsible **Catalog** panel (below the storyboard on desktop, last on phones) lists researched reconstructions of well-known shots. You can filter by decade, technique, cinematographer and mood. **Load into planner** sets every input. A banner, *Reconstruction of … — approximate; see limits*, stays up until you change any input.
+
+The catalog is a teaching aid. **It is not a record of how the shot was lit.** The planner always solves its own rig, and each card says where that differs from the real shot.
+
+### Data model (`src/catalog/shots.js`)
+
+```js
+{
+  id, title, year, director, cinematographer, operator?,   // credits
+  shot,                    // which shot, in one line
+  techniques: [ ... ],     // filter tags
+  why,                     // why it matters, in our own words
+  documented: [ { field, value, sources: [key] } ],   // every fact has ≥ 1 source
+  inputs: { ...every compute() input },               // what "Load" sets
+  estimated: [ { field, value, how } ],               // planner choices + how we got them
+  limits: [ ... ],         // where the reconstruction departs from reality
+  confidence,              // what is documented vs inferred
+}
+```
+
+Source keys resolve through the `SRC` table (`{title, url}`) in the same file. `resolve()` turns each key into a URL, adds `decade`, and builds a deduplicated `sources` list for the card.
+
+### Accuracy rules
+
+1. Every shot is researched before it is written. Sources must be primary or close to it: *American Cinematographer* / theasc.com, ASC or BSC material, interviews with the cinematographer or director, books, and studio or restoration notes. Wikipedia is used only to find those sources and is never cited.
+2. Every documented field has at least one source URL. A detail that can't be confirmed is left out, or goes in **Estimated** with a note on how it was estimated. Gaps are not filled with confident guesses.
+3. Every entry has a **Confidence** note saying what is documented and what is inferred.
+4. Text and our own diagrams only. No stills, frame grabs, clips or posters. No quote longer than one short sentence, always attributed.
+5. A shot that can't be sourced well enough is swapped for a better-documented one, and the swap is noted in the change log or PR.
+
+### Tests
+
+Before each push:
+
+- `npm run build`
+- A Node sweep that imports the engine and runs every catalog entry plus a broad grid and random sample. Formats × moves × supports × locations × moods × blocking × time of day is about 260k combinations, plus 100k random cases with overrides. It fails on any NaN, on `undefined`/`NaN` in text, or on an exception.
+- A Playwright pass against `vite preview` at 1440, 1100 and 390 px. It checks there is no horizontal scroll and no console errors, loads catalog shots, and the screenshots are reviewed by eye.

@@ -1,14 +1,33 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { compute, fmt } from './engine/engine.js';
-import { TIMES, ENVS, TONES, BLOCKING, FORMATS, ASPECTS, APERTURES } from './engine/tables.js';
+import { TIMES, ENVS, TONES, BLOCKING, FORMATS, ASPECTS, APERTURES, ISOS, NATIVE_ASPECT } from './engine/tables.js';
 import FlatLay from './components/FlatLay.jsx';
 import Viewfinder from './components/Viewfinder.jsx';
 import Readout from './components/Readout.jsx';
 import { MOVES, SUPPORTS } from './engine/move.js';
 import Filmstrip from './components/Filmstrip.jsx';
 import { Section, Tip, More, usePersist } from './components/ui.jsx';
+import Catalog from './components/Catalog.jsx';
+import { SHOTS } from './catalog/shots.js';
 
-const FOCAL_MARKS = [14, 18, 24, 35, 50, 85, 135];
+const FOCAL_MARKS = [14, 18, 24, 35, 50, 85, 135, 300, 500];
+// Focal slider is logarithmic, 8–800mm: equal slider travel = equal ratio of focal length.
+const F_MIN = 8, F_MAX = 800;
+const focalToPos = (f) => Math.round((Math.log(f / F_MIN) / Math.log(F_MAX / F_MIN)) * 1000);
+const posToFocal = (p) => Math.round(F_MIN * (F_MAX / F_MIN) ** (p / 1000));
+const DEFAULT_INPUTS = {
+  time: 'golden', env: 'interior', blocking: 'one', tone: 'melancholy',
+  focal: 50, aperture: 2, format: 's35', aspect: '2.39:1', iso: 800, shutter: 180, seed: 1,
+  move: 'auto', moveAmt: 0.6, moveDur: null, support: 'auto',
+};
+// Optional engine inputs that only catalog entries set. Shown as a chip so they are never hidden.
+const OVERRIDES = {
+  lensHeight: (v) => `lens ${v} m high`,
+  frameHeight: (v) => `frame ${v} m tall at subject`,
+  craneDir: (v) => `crane ${v}`,
+  zoomDir: (v) => `dolly zoom ${v === 'out' ? 'dolly out / zoom in' : 'dolly in / zoom out'}`,
+};
+const sameInputs = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function Seg({ label, value, options, onChange, term }) {
   return (
@@ -26,11 +45,25 @@ function Seg({ label, value, options, onChange, term }) {
 }
 
 export default function App() {
-  const [inp, setInp] = useState({
-    time: 'golden', env: 'interior', blocking: 'one', tone: 'melancholy',
-    focal: 50, aperture: 2, format: 's35', aspect: '2.39:1', iso: 800, shutter: 180, seed: 1,
-    move: 'auto', moveAmt: 0.6, moveDur: null, support: 'auto',
-  });
+  const [inp, setInp] = useState(DEFAULT_INPUTS);
+  // Catalog: the loaded shot and the exact inputs it set. The banner shows only while the
+  // inputs still match; any change (including a new variation) clears it.
+  const [loaded, setLoaded] = useState(null);
+  const [openShot, setOpenShot] = useState(null);
+  const loadedShot = loaded && sameInputs(loaded.inputs, inp) ? SHOTS.find((x) => x.id === loaded.id) : null;
+  const loadShot = (shot) => {
+    const next = { ...DEFAULT_INPUTS, ...shot.inputs };
+    setInp(next);
+    setLoaded({ id: shot.id, inputs: next });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const seeLimits = () => {
+    setOpenShot(loadedShot.id);
+    setTimeout(() => document.getElementById(`shot-${loadedShot.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+  const overrides = Object.keys(OVERRIDES).filter((k) => inp[k] != null);
+  const clearOverrides = () => setInp((s) => { const n = { ...s }; overrides.forEach((k) => delete n[k]); return n; });
+  const setFormat = (k) => setInp((s) => ({ ...s, format: k, aspect: FORMATS[k].film ? NATIVE_ASPECT[k] : s.aspect }));
   const LAYER_DEFAULTS = { fov: true, dof: true, beams: true, shadows: true, guides: true, labels: true, details: false, sound: false, distortion: true };
   const [layersRaw, setLayers] = usePersist('layers', LAYER_DEFAULTS);
   const layers = { ...LAYER_DEFAULTS, ...layersRaw }; // new layers appear for returning users
@@ -97,8 +130,16 @@ export default function App() {
         <div className="top-meta">
           <span>{TIMES[inp.time].label}</span><span>{ENVS[inp.env].label}</span><span>{TONES[inp.tone].label}</span>
           <span>{inp.focal}mm f/{inp.aperture}</span><span>{inp.aspect}</span>{moving && <span>{moveName}</span>}
+          <a className="cat-jump" href="#catalog">◆ Iconic shots catalog</a>
         </div>
       </header>
+
+      {loadedShot && (
+        <div className="cat-banner" role="status">
+          <span><b>Reconstruction</b> of {loadedShot.title} ({loadedShot.year}) — {loadedShot.shot}. Approximate; </span>
+          <button type="button" className="more" onClick={seeLimits}>see limits</button>
+        </div>
+      )}
 
       <main className="grid">
         <aside className="panel controls">
@@ -107,6 +148,12 @@ export default function App() {
               ↻ Generate New Variation
             </button>
             <div className="seed"><Tip term="variation">variation #{inp.seed}</Tip> · mood rules held</div>
+            {overrides.length > 0 && (
+              <div className="overrides">
+                <Tip term="overrides">Catalog overrides</Tip>: {overrides.map((k) => OVERRIDES[k](inp[k])).join(' · ')}{' '}
+                <button type="button" className="more" onClick={clearOverrides}>clear</button>
+              </div>
+            )}
           </div>
 
           <Section id="c-scene" title="Scene" summary={`${TIMES[inp.time].label} · ${ENVS[inp.env].label.split(' · ').pop()} · ${TONES[inp.tone].label.split(' / ')[0]}`}>
@@ -117,20 +164,19 @@ export default function App() {
           </Section>
 
           <Section id="c-lens" title="Camera & Lens" summary={`${FORMATS[inp.format].label} · ${inp.aspect} · ${inp.focal}mm f/${inp.aperture}`}>
-            <Seg label="Capture Format" term="format" value={inp.format} options={Object.fromEntries(Object.entries(FORMATS).map(([k, v]) => [k, v.label]))} onChange={set('format')} />
+            <Seg label="Capture Format" term="format" value={inp.format} options={Object.fromEntries(Object.entries(FORMATS).map(([k, v]) => [k, v.label]))} onChange={setFormat} />
             <Seg label="Aspect Ratio" term="aspect" value={inp.aspect} options={Object.fromEntries(Object.keys(ASPECTS).map((k) => [k, k]))} onChange={set('aspect')} />
             <div className="ctl">
               <div className="ctl-label"><Tip term="focal">Focal Length</Tip> <b>{inp.focal}mm</b></div>
-              <input type="range" min={14} max={135} step={1} value={inp.focal} onChange={(e) => set('focal')(+e.target.value)} list="focal-marks" aria-label="Focal length" />
-              <datalist id="focal-marks">{FOCAL_MARKS.map((m) => <option key={m} value={m} />)}</datalist>
+              <input type="range" min={0} max={1000} step={1} value={focalToPos(inp.focal)} onChange={(e) => set('focal')(posToFocal(+e.target.value))} aria-label="Focal length" />
               <div className="marks">{FOCAL_MARKS.map((m) => <button type="button" key={m} onClick={() => set('focal')(m)} className={inp.focal === m ? 'on' : ''}>{m}</button>)}</div>
             </div>
             <div className="ctl">
               <div className="ctl-label"><Tip term="aperture">Aperture</Tip> <b>f/{inp.aperture}</b></div>
               <input type="range" min={0} max={APERTURES.length - 1} step={1} value={apIdx} onChange={(e) => set('aperture')(APERTURES[+e.target.value])} aria-label="Aperture" />
-              <div className="marks">{[1.4, 2, 2.8, 4, 5.6, 8, 11, 16].map((m) => <button type="button" key={m} onClick={() => set('aperture')(m)} className={inp.aperture === m ? 'on' : ''}>{m}</button>)}</div>
+              <div className="marks">{[0.7, 1.4, 2, 2.8, 4, 5.6, 8, 11, 16].map((m) => <button type="button" key={m} onClick={() => set('aperture')(m)} className={inp.aperture === m ? 'on' : ''}>{m}</button>)}</div>
             </div>
-            <Seg label="ISO" term="iso" value={String(inp.iso)} options={{ 400: '400', 800: '800', 1600: '1600', 3200: '3200' }} onChange={(v) => set('iso')(+v)} />
+            <Seg label="ISO / EI" term="iso" value={String(inp.iso)} options={Object.fromEntries(ISOS.map((v) => [v, String(v)]))} onChange={(v) => set('iso')(+v)} />
             <Seg label="Shutter (24 fps)" term="shutter" value={String(inp.shutter)} options={{ 180: '180°', 172.8: '172.8°', 90: '90°', 45: '45°' }} onChange={(v) => set('shutter')(+v)} />
           </Section>
 
@@ -144,14 +190,17 @@ export default function App() {
               </div>
             )}
             <Seg label="Camera Support" term="support" value={inp.support} options={SUPPORTS} onChange={set('support')} />
-            {['push', 'pull', 'truck', 'pedestal', 'arc', 'zoom', 'follow'].includes(move.type) && (
+            {['push', 'pull', 'truck', 'pedestal', 'arc', 'zoom', 'follow', 'crane'].includes(move.type) && (
               <div className="ctl">
                 <div className="ctl-label">
-                  <Tip term="travel">{{ pedestal: 'Vertical range', arc: 'Orbit sweep', zoom: 'Zoom ratio', follow: 'Walk distance' }[move.type] ?? 'Travel'}</Tip>{' '}
-                  <b>{move.type === 'pedestal' ? `${fmt(move.lift, 2)} m` : move.type === 'arc' ? `${fmt((move.arc.sweep * 180) / Math.PI, 0)}° · ${fmt(move.travel, 2)} m` : move.type === 'zoom' ? `${fmt(move.zoom.fStart, 0)}→${fmt(move.zoom.fEnd, 0)}mm` : move.type === 'follow' ? `${fmt(move.follow.walk, 2)} m` : `${fmt(move.travel, 2)} m`}</b>
+                  <Tip term="travel">{{ pedestal: 'Vertical range', arc: 'Orbit sweep', zoom: 'Zoom ratio', follow: 'Walk distance', crane: 'Crane range' }[move.type] ?? 'Travel'}</Tip>{' '}
+                  <b>{move.type === 'pedestal' ? `${fmt(move.lift, 2)} m` : move.type === 'arc' ? `${fmt((move.arc.sweep * 180) / Math.PI, 0)}° · ${fmt(move.travel, 2)} m` : move.type === 'zoom' ? `${fmt(move.zoom.fStart, 0)}→${fmt(move.zoom.fEnd, 0)}mm` : move.type === 'follow' ? `${fmt(move.follow.walk, 2)} m` : move.type === 'crane' ? `↕ ${fmt(move.lift, 2)} m · ${fmt(move.travel, 2)} m` : `${fmt(move.travel, 2)} m`}</b>
                 </div>
                 <input type="range" min={0} max={100} value={Math.round(inp.moveAmt * 100)} onChange={(e) => set('moveAmt')(+e.target.value / 100)} aria-label="Move size" />
               </div>
+            )}
+            {move.type === 'crane' && (
+              <Seg label="Crane direction" term="crane" value={inp.craneDir ?? 'mood'} options={{ mood: `Mood (${move.crane.dir})`, down: 'Down & in', up: 'Up & out' }} onChange={(v) => setInp((s) => { const n = { ...s }; if (v === 'mood') delete n.craneDir; else n.craneDir = v; return n; })} />
             )}
             {moving && (
               <div className="ctl">
@@ -233,10 +282,14 @@ export default function App() {
             </div>
             <div className="foot">
               FOV = 2·atan(w / 2f) with w = {fmt(scene.readout.sensor.w, 2)} mm ·
-              DoF via hyperfocal H = f²/(N·c) + f, c = 0.025 mm ·
+              DoF via hyperfocal H = f²/(N·c) + f, c = {scene.readout.coc} mm ·
               exposure E = 250·N² / (t·ISO), ISO {inp.iso}, {inp.shutter}° at 24 fps = 1/{fmt(1 / scene.readout.tExp, 0)} s
             </div>
           </Section>
+        </section>
+
+        <section className="panel catalog" id="catalog">
+          <Catalog shots={SHOTS} loadedId={loadedShot?.id} onLoad={loadShot} openId={openShot} setOpenId={setOpenShot} />
         </section>
       </main>
     </div>
