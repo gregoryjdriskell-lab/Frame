@@ -138,6 +138,25 @@ Source keys resolve through the `SRC` table (`{title, url}`) in the same file. `
 3. Every entry has a **Confidence** note saying what is documented and what is inferred.
 4. Text and our own diagrams only. No stills, frame grabs, clips or posters. No quote longer than one short sentence, always attributed.
 5. A shot that can't be sourced well enough is swapped for a better-documented one, and the swap is noted in the change log or PR.
+6. When the only readable source is analysis rather than a production account (a critic's essay, another director's commentary), the entry says so and its confidence is marked **Low**.
+
+### Moves in catalog entries
+
+The planner solves one move per shot. Long takes that chain several rigs (crane into Steadicam, a hand-off between cranes, a camera passed from operator to operator) are reconstructed as the one segment that best represents the shot. The card's **Estimated** and **Limits** lists say which segment is shown and what is left out. This is a deliberate choice: a multi-segment engine would draw a path that looks exact when most of the geometry would still be guessed.
+
+### Entries
+
+25 shots, 1927–2019:
+
+| Era | Shots |
+|---|---|
+| Silent | Sunrise (marsh walk), Wings (bombing run) |
+| 1940s–60s | Citizen Kane (El Rancho skylight), Notorious (crane to the key), Touch of Evil (opening), Vertigo (dolly zoom), Lawrence of Arabia (mirage), I Am Cuba (rooftop to pool) |
+| 1970s–80s | The Godfather (opening pull-back), Barry Lyndon (candles), Rocky (steps), Days of Heaven (magic hour), The Shining (Big Wheel), Do the Right Thing (radio booth to street) |
+| 1990s | Goodfellas (Copa), Casino (count room), Boogie Nights (opening), Saving Private Ryan (dash to the shingle) |
+| 2000s–10s | Oldboy (corridor fight), Children of Men (car ambush), Skyfall (Shanghai), Gravity (light box), The Revenant (camp attack), La La Land (freeway), 1917 (trench run) |
+
+Swaps from the planning list, with reasons: *Jaws* → *Rocky* (no primary source found for the beach dolly zoom); *Russian Ark* → *Casino* and *Atonement* → *The Revenant* (no primary account of either shot could be read on the research hosts available); *Gravity* and *I Am Cuba* fill the two open places.
 
 ### Tests
 
